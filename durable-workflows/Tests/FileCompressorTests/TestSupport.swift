@@ -73,7 +73,10 @@ func makeCompressorWorkflowSystem(
     $0.plugins.install(plugin: DurableWorkflowsPlugin())
   }
   let node = await VirtualNode(actorSystem: system)
-  let worker = await DurableActivityDispatchWorker<FileCompressorWorkflow>(actorSystem: system)
+  let worker = await DurableActivityDispatchWorker<FileCompressorWorkflow>(
+    actorSystem: system,
+    activities: FileCompressorActivities()
+  )
   system.cluster.join(endpoint: system.cluster.endpoint)
   try await system.cluster.joined(within: .seconds(5))
   return (system, node, worker)

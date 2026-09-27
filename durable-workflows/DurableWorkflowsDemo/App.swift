@@ -469,8 +469,18 @@ struct DurableWorkflowsDemo: AsyncParsableCommand {
     var compressorWorkers: [DurableActivityDispatchWorker<FileCompressorWorkflow>] = []
 
     for _ in 0..<10 {
-      await travelworkers.append(DurableActivityDispatchWorker<TravelBookingWorkflow>(actorSystem: system))
-      await compressorWorkers.append(DurableActivityDispatchWorker<FileCompressorWorkflow>(actorSystem: system))
+      await travelworkers.append(
+        DurableActivityDispatchWorker<TravelBookingWorkflow>(
+          actorSystem: system,
+          activities: TravelBookingActivities()
+        )
+      )
+      await compressorWorkers.append(
+        DurableActivityDispatchWorker<FileCompressorWorkflow>(
+          actorSystem: system,
+          activities: FileCompressorActivities()
+        )
+      )
     }
 
     if let postgresClient {
