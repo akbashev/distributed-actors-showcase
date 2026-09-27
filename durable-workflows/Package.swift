@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
   name: "durable-workflows-showcase",
   platforms: [
-    .macOS("26.0")
+    .macOS("26.4")
   ],
   products: [
     .library(name: "TravelBooking", targets: ["TravelBooking"]),
