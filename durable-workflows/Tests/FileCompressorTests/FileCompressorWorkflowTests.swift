@@ -41,8 +41,7 @@ func makeRecordingCompressor(
   recorder: MessageRecorder
 ) async throws -> Compressor {
   let compressor: Compressor = try await system.virtualActors.getActor(
-    identifiedBy: .init(rawValue: id),
-    dependency: Compressor.Dependency()
+    identifiedBy: .init(rawValue: id)
   )
   let connection = Connection(actorSystem: system, onNotify: recorder.record)
   try await compressor.addConnection(connection)

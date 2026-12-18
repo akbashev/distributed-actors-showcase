@@ -10,20 +10,12 @@ public distributed actor Compressor {
   public typealias ActorSystem = ClusterSystem
 
   private var connections: [ClusterSystem.ActorID: Connection] = [:]
+  /// Which compressor it is: what a workflow is handed to reach it, whichever instance runs then.
+  private let compressorID: VirtualActorID
 
-  public struct Dependency: Codable, Sendable {
-    public init() {}
-  }
-
-  public init(actorSystem: ClusterSystem) {
+  public init(actorSystem: ClusterSystem, id: VirtualActorID) {
     self.actorSystem = actorSystem
-  }
-
-  public static func spawn(on actorSystem: ClusterSystem, dependency: any Sendable & Codable) async throws -> Compressor {
-    guard dependency is Dependency else {
-      throw VirtualActorError.spawnDependencyTypeMismatch
-    }
-    return Compressor(actorSystem: actorSystem)
+    self.compressorID = id
   }
 
   distributed public func addConnection(_ connection: Connection) {
@@ -35,6 +27,8 @@ public distributed actor Compressor {
   }
 
   distributed public func fetch(id: WorkflowID, urls: [URL], name: String) async throws -> String {
+    // The workflow outlives this instance: it's handed the compressor by its id, not this instance.
+    let compressor: Compressor = try await actorSystem.virtualActors.getActor(identifiedBy: self.compressorID)
     let output = try await actorSystem.workflows.execute(
       type: FileCompressorWorkflow.self,
       // Automatic retry: a transient download/zip failure re-runs the
@@ -45,7 +39,7 @@ public distributed actor Compressor {
         id: id,
         retryPolicy: RetryPolicy(initialInterval: .seconds(2), maximumAttempts: 3)
       ),
-      input: FileCompressorWorkflow.Input(urls: urls, archiveName: name, compressor: self)
+      input: FileCompressorWorkflow.Input(urls: urls, archiveName: name, compressor: compressor)
     )
     await broadcast(.archieved(URL(fileURLWithPath: output.archivePath)))
     return output.archivePath

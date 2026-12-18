@@ -48,9 +48,8 @@ struct DurableWorkflowsDemo: AsyncParsableCommand {
   // MARK: - Shared server logic
 
   static func runApp(store: any EventStore, postgresClient: PostgresClient?) async throws {
+    // The virtual actors plugin is made from each node's settings, after the singleton it's hosted by.
     let plugins: [any Plugin] = [
-      ClusterSingletonPlugin(),
-      ClusterVirtualActorsPlugin(),
       ClusterJournalPlugin { _ in store },
       DurableWorkflowsPlugin(),
     ]
@@ -59,11 +58,12 @@ struct DurableWorkflowsDemo: AsyncParsableCommand {
       .startClusterDaemon { settings in
         // FIXME: need to put plugins again, make ClusterDaemon Sendable in ClusterSystem
         let plugins: [any Plugin] = [
-          ClusterSingletonPlugin(),
-          ClusterVirtualActorsPlugin(),
           ClusterJournalPlugin { _ in store },
           DurableWorkflowsPlugin(),
         ]
+        settings.plugins.install(plugin: ClusterSingletonPlugin())
+        let virtualActors = ClusterVirtualActorsPlugin.configuring(&settings)
+        settings.plugins.install(plugin: virtualActors)
         for plugin in plugins {
           settings.plugins.install(plugin: plugin)
         }
@@ -72,6 +72,9 @@ struct DurableWorkflowsDemo: AsyncParsableCommand {
     let system = await ClusterSystem("travel-booking-app") {
       $0.bindPort = 3660
       $0.discovery = .clusterd
+      $0.plugins.install(plugin: ClusterSingletonPlugin())
+      let virtualActors = ClusterVirtualActorsPlugin.configuring(&$0)
+      $0.plugins.install(plugin: virtualActors)
       for plugin in plugins {
         $0.plugins.install(plugin: plugin)
       }
@@ -235,8 +238,7 @@ struct DurableWorkflowsDemo: AsyncParsableCommand {
           }
 
           let compressor: Compressor = try await system.virtualActors.getActor(
-            identifiedBy: .init(rawValue: "compressor-\(id)"),
-            dependency: Compressor.Dependency()
+            identifiedBy: .init(rawValue: "compressor-\(id)")
           )
 
           let connection = Connection(actorSystem: system) { message, fractions in

@@ -1,72 +1,91 @@
 import EventSourcing
 import Foundation
 
+/// A journal kept in one file, an event a line: a line's place in it is its event's offset,
+/// counting from 1, and every line says whose event it is, its sequence number and its tags.
 public actor FileEventStore: EventStore {
   private struct DuplicateEvent: Error {}
 
-  private let directory: URL
+  /// An event as kept: whose it is, where in their events, its tags, and the event itself.
+  private struct Kept: Codable {
+    let id: String
+    let sequenceNumber: Int64
+    let tags: Set<EventTag>
+    let event: Data
+  }
+
+  private let journal: URL
   private let encoder = JSONEncoder()
   private let decoder = JSONDecoder()
 
   public init(directory: URL) throws {
-    self.directory = directory
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    self.journal = directory.appendingPathComponent("journal.jsonl")
   }
 
   public func persistEvent<Event: Codable & Sendable>(
     _ event: Event,
     id: String,
-    sequenceNumber: Int64
+    sequenceNumber: Int64,
+    tags: Set<EventTag>
   ) async throws {
-    let url = fileURL(for: id)
+    if try self.kept().contains(where: { $0.id == id && $0.sequenceNumber == sequenceNumber }) {
+      throw DuplicateEvent()
+    }
     var line = try encoder.encode(
-      EventEnvelope(
-        persistenceID: id,
-        sequenceNumber: sequenceNumber,
-        event: event
-      )
+      Kept(id: id, sequenceNumber: sequenceNumber, tags: tags, event: try encoder.encode(event))
     )
     line.append(UInt8(ascii: "\n"))
-    if FileManager.default.createFile(atPath: url.path, contents: line) {
+    // The first event starts the journal; each after it goes at its end.
+    guard FileManager.default.fileExists(atPath: journal.path) else {
+      try line.write(to: journal)
       return
     }
-
-    let handle = try FileHandle(forUpdating: url)
+    let handle = try FileHandle(forWritingTo: journal)
     defer { try? handle.close() }
-    for try await existingLine in handle.bytes.lines {
-      let stored = try decoder.decode(
-        EventEnvelope<Event>.self,
-        from: Data(existingLine.utf8)
-      )
-      if stored.sequenceNumber == sequenceNumber {
-        throw DuplicateEvent()
-      }
-    }
     try handle.seekToEnd()
-    handle.write(line)
+    try handle.write(contentsOf: line)
   }
 
   public func eventStream<Event: Codable & Sendable>(
     id: String,
     fromSequenceNumber: Int64 = 1
   ) async throws -> EventStream<Event> {
-    let url = fileURL(for: id)
-    let handle = try FileHandle(forReadingFrom: url)
-    return handle.bytes.lines
-      .map { line in
-        try JSONDecoder().decode(
-          EventEnvelope<Event>.self,
-          from: Data(line.utf8)
-        )
-      }
-      .filter { $0.sequenceNumber >= fromSequenceNumber }
+    try self.envelopes { kept, _ in kept.id == id && kept.sequenceNumber >= fromSequenceNumber }
   }
 
-  private func fileURL(for id: String) -> URL {
-    let safe =
-      id
-      .replacingOccurrences(of: "/", with: "_")
-      .replacingOccurrences(of: ":", with: "_")
-    return directory.appendingPathComponent("\(safe).jsonl")
+  public func currentEventsByTag<Event: Codable & Sendable>(
+    _ tag: EventTag,
+    after offset: Offset
+  ) async throws -> EventStream<Event> {
+    try self.envelopes { kept, keptAt in kept.tags.contains(tag) && keptAt > offset }
+  }
+
+  /// The events kept that are `included`, in the journal's order, each at its offset.
+  private func envelopes<Event: Codable & Sendable>(
+    _ included: (Kept, Offset) -> Bool
+  ) throws -> EventStream<Event> {
+    let envelopes = try self.kept().enumerated().compactMap { index, kept -> EventEnvelope<Event>? in
+      let offset = Offset(Int64(index + 1))
+      guard included(kept, offset) else { return nil }
+      return EventEnvelope(
+        persistenceID: kept.id,
+        sequenceNumber: kept.sequenceNumber,
+        offset: offset,
+        event: try decoder.decode(Event.self, from: kept.event)
+      )
+    }
+    return AsyncThrowingStream { continuation in
+      for envelope in envelopes {
+        continuation.yield(envelope)
+      }
+      continuation.finish()
+    }
+  }
+
+  /// Every event kept, in the journal's order: none before the first is.
+  private func kept() throws -> [Kept] {
+    guard let data = FileManager.default.contents(atPath: journal.path) else { return [] }
+    return try data.split(separator: UInt8(ascii: "\n")).map { try decoder.decode(Kept.self, from: Data($0)) }
   }
 }

@@ -41,10 +41,7 @@ public struct TravelBookingWorkflow {
     input: TravelBookingRequest,
     context: WorkflowContext
   ) async throws -> BookingResult {
-    let user: UserActor = try await context.getActor(
-      identifiedBy: .init(rawValue: "user-\(input.travelerId)"),
-      dependency: UserActor.Dependency(username: input.travelerId)
-    )
+    let user: UserActor = try await context.getActor(identifiedBy: UserActor.id(of: input.travelerId))
 
     var flightId: String?
     var hotelId: String?

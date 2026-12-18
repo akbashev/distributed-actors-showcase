@@ -21,10 +21,7 @@ public distributed actor Connection {
     self.actorSystem = actorSystem
     self.response = response
     self._sessionId = sessionId
-    self.user = try await actorSystem.virtualActors.getActor(
-      identifiedBy: .init(rawValue: "user-\(sessionId)"),
-      dependency: UserActor.Dependency(username: sessionId)
-    )
+    self.user = try await actorSystem.getUser(username: sessionId)
   }
 
   distributed public func send(message: BookingMessage.UserAction) async throws {

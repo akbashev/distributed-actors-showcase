@@ -20,12 +20,9 @@ public distributed actor UserActor {
   public typealias ActorSystem = ClusterSystem
   public typealias Event = UserEvent
 
-  public struct Dependency: Codable, Sendable {
-    public let username: String
-
-    public init(username: String) {
-      self.username = username
-    }
+  /// The id of the user `username`: all anyone needs to ask for them.
+  public static func id(of username: String) -> VirtualActorID {
+    VirtualActorID(rawValue: "user-\(username)")
   }
 
   public struct State: Codable, Sendable {
@@ -40,9 +37,10 @@ public distributed actor UserActor {
   private var currentTask: Task<Void, Never>?
   private let persistenceID: String
 
-  public init(actorSystem: ClusterSystem, dependency: Dependency) async throws {
+  /// The user `id` names: what they have is kept under their own id.
+  public init(actorSystem: ClusterSystem, id: VirtualActorID) async throws {
     self.actorSystem = actorSystem
-    self.persistenceID = "user-\(dependency.username)"
+    self.persistenceID = id.rawValue
     try await actorSystem.journal.register(actor: self, with: self.persistenceID)
   }
 
@@ -217,9 +215,6 @@ public distributed actor UserActor {
 
 extension ClusterSystem {
   public func getUser(username: String) async throws -> UserActor {
-    try await self.virtualActors.getActor(
-      identifiedBy: .init(rawValue: "user-\(username)"),
-      dependency: UserActor.Dependency(username: username)
-    )
+    try await self.virtualActors.getActor(identifiedBy: UserActor.id(of: username))
   }
 }
