@@ -22,8 +22,7 @@ extension SeamlessBackend {
       self.sessionID = sessionID
       self.response = response
       self.session = try await actorSystem.virtualActors.getActor(
-        identifiedBy: .init(rawValue: "seamless-session-\(sessionID)"),
-        dependency: SeamlessBackend.Session.Dependency(id: self.sessionID)
+        identifiedBy: SeamlessBackend.Session.id(of: sessionID)
       )
     }
 

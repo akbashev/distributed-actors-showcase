@@ -26,10 +26,7 @@ public struct Frontend: Service {
 
   public func run() async throws {
     let clientLookup: @Sendable (Int) async throws -> Calculator = { clientId in
-      try await clusterSystem.virtualActors.getActor(
-        identifiedBy: .init(rawValue: "calculator-client-\(clientId)"),
-        dependency: Calculator.Dependency(clientId: clientId)
-      )
+      try await clusterSystem.virtualActors.getActor(identifiedBy: Calculator.id(of: clientId))
     }
 
     let router = Router()

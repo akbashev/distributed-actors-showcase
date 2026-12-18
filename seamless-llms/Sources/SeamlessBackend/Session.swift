@@ -18,14 +18,12 @@ extension SeamlessBackend {
     typealias ActorSystem = ClusterSystem
     typealias Event = SeamlessBackend.StoreEvent
 
-    struct Dependency: Codable, Sendable {
-      let id: SessionID
+    /// What every session's id starts with, before the session's own.
+    private static let idPrefix = "seamless-session-"
 
-      init(
-        id: SessionID
-      ) {
-        self.id = id
-      }
+    /// The id of the session `id`: all anyone needs to ask for it.
+    static func id(of id: SessionID) -> VirtualActorID {
+      VirtualActorID(rawValue: Self.idPrefix + id)
     }
 
     struct State: Codable, Sendable {
@@ -42,14 +40,15 @@ extension SeamlessBackend {
 
     init(
       actorSystem: ClusterSystem,
-      dependency: Dependency
+      id: VirtualActorID
     ) async throws {
       self.actorSystem = actorSystem
-      self.sessionId = dependency.id
+      // Which session it is, from its id alone; what it keeps is kept under that id.
+      self.sessionId = String(id.rawValue.dropFirst(Self.idPrefix.count))
       self.engine = try SeamlessEngine(isRemote: true)
       try await actorSystem.journal.register(
         actor: self,
-        with: "seamless-session-\(dependency.id)"
+        with: id.rawValue
       )
     }
 

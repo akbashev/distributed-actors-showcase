@@ -10,15 +10,11 @@ public distributed actor Calculator {
   public typealias ActorSystem = ClusterSystem
   public typealias Event = HistoryEvent
 
-  public struct Dependency: Codable, Sendable {
-    public let clientId: Int
-
-    public init(clientId: Int) {
-      self.clientId = clientId
-    }
+  /// The id of the calculator of the client `clientId`: all anyone needs to ask for it.
+  public static func id(of clientId: Int) -> VirtualActorID {
+    VirtualActorID(rawValue: "calculator-client-\(clientId)")
   }
 
-  private let clientId: Int
   private let pool: WorkerPool<CalculationWorker>
   private let persistenceID: String
 
@@ -31,10 +27,10 @@ public distributed actor Calculator {
 
   public var state = State()
 
-  public init(actorSystem: ClusterSystem, clientId: Int) async throws {
+  /// The calculator `id` names: its history is kept under its own id.
+  public init(actorSystem: ClusterSystem, id: VirtualActorID) async throws {
     self.actorSystem = actorSystem
-    self.clientId = clientId
-    self.persistenceID = "calculator-history-\(clientId)"
+    self.persistenceID = id.rawValue
     let poolSettings = WorkerPoolSettings<CalculationWorker>(
       selector: .dynamic(.calculatorWorkers),
       strategy: .simpleRoundRobin
@@ -44,15 +40,6 @@ public distributed actor Calculator {
       actorSystem: actorSystem
     )
     try await actorSystem.journal.register(actor: self, with: self.persistenceID)
-  }
-
-  public static func spawn(on actorSystem: ClusterSystem, dependency: any Sendable & Codable)
-    async throws -> Self
-  {
-    guard let dependency = dependency as? Dependency else {
-      throw VirtualActorError.spawnDependencyTypeMismatch
-    }
-    return try await Self(actorSystem: actorSystem, clientId: dependency.clientId)
   }
 
   distributed public func connect() async throws {
